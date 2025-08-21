@@ -1,0 +1,192 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: vstream_postgres
+    environment:
+      POSTGRES_DB: vstream
+      POSTGRES_USER: vstream_user
+      POSTGRES_PASSWORD: vstream_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vstream_user -d vstream"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vstream_network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: vstream_redis
+    command: redis-server --appendonly yes --requirepass redis_password
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vstream_network
+
+  # MinIO Object Storage
+  minio:
+    image: minio/minio:latest
+    container_name: vstream_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - vstream_network
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vstream_backend
+    environment:
+      # Database
+      DATABASE_URL: postgresql://vstream_user:vstream_password@postgres:5432/vstream
+      
+      # Redis
+      REDIS_URL: redis://:redis_password@redis:6379/0
+      
+      # MinIO
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+      MINIO_SECURE: "false"
+      MINIO_VIDEO_BUCKET: videos
+      MINIO_THUMBNAIL_BUCKET: thumbnails
+      MINIO_TEMP_BUCKET: temp
+      MINIO_AVATAR_BUCKET: avatars
+      
+      # JWT
+      SECRET_KEY: your-super-secret-jwt-key-change-in-production
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      
+      # CORS
+      BACKEND_CORS_ORIGINS: '["http://localhost:3000", "http://127.0.0.1:3000"]'
+      
+      # Upload settings
+      MAX_UPLOAD_SIZE: 2147483648  # 2GB
+      UPLOAD_DIR: /app/uploads
+      
+      # Environment
+      ENVIRONMENT: development
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/logs:/app/logs
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - vstream_network
+
+  # Celery Worker for background tasks
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vstream_celery_worker
+    command: celery -A app.core.celery worker --loglevel=info
+    environment:
+      # Database
+      DATABASE_URL: postgresql://vstream_user:vstream_password@postgres:5432/vstream
+      
+      # Redis
+      REDIS_URL: redis://:redis_password@redis:6379/0
+      
+      # MinIO
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+      MINIO_SECURE: "false"
+      MINIO_VIDEO_BUCKET: videos
+      MINIO_THUMBNAIL_BUCKET: thumbnails
+      MINIO_TEMP_BUCKET: temp
+      MINIO_AVATAR_BUCKET: avatars
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+      - minio
+    networks:
+      - vstream_network
+
+  # Celery Beat for scheduled tasks
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vstream_celery_beat
+    command: celery -A app.core.celery beat --loglevel=info
+    environment:
+      # Database
+      DATABASE_URL: postgresql://vstream_user:vstream_password@postgres:5432/vstream
+      
+      # Redis
+      REDIS_URL: redis://:redis_password@redis:6379/0
+      
+      # MinIO
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+      MINIO_SECURE: "false"
+      MINIO_VIDEO_BUCKET: videos
+      MINIO_THUMBNAIL_BUCKET: thumbnails
+      MINIO_TEMP_BUCKET: temp
+      MINIO_AVATAR_BUCKET: avatars
+    volumes:
+      - ./backend/logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+      - minio
+    networks:
+      - vstream_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  vstream_network:
+    driver: bridge
