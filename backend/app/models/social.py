@@ -154,7 +154,7 @@ class Notification(BaseModel):
     
     # Recipient
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    user = relationship("User")
+    user = relationship("User", foreign_keys=[user_id])
     
     # Notification content
     title = Column(String(255), nullable=False)

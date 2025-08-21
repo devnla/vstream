@@ -1,13 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, desc, asc
 from typing import List, Optional
 import os
 import uuid
 from datetime import datetime
+import io
 
 from app.core.database import get_db
-from app.core.security import get_current_user, get_current_active_user
+from app.core.security import get_current_user, get_current_user_optional, get_current_active_user
 from app.core.config import settings
 from app.models import User, Video, VideoView, Like, Comment
 from app.services.storage import MinIOStorage
@@ -173,7 +175,7 @@ async def search_videos(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     """Search and filter videos"""
     # Base query - only show ready and public videos (unless it's the owner)
@@ -281,7 +283,7 @@ async def search_videos(
 async def get_video(
     video_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     """Get video by ID"""
     video = await db.execute(select(Video).where(Video.id == video_id))
@@ -414,7 +416,7 @@ async def record_video_view(
     video_id: int,
     view_data: VideoViewCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     """Record a video view"""
     video = await db.execute(select(Video).where(Video.id == video_id))
@@ -482,3 +484,131 @@ async def get_video_processing_status(
         "video_url": video.video_url,
         "thumbnail_url": video.thumbnail_url
     }
+
+
+@router.get("/{video_id}/stream")
+async def stream_video(
+    video_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional)
+):
+    """Stream video file from MinIO storage"""
+    # Get video from database
+    result = await db.execute(
+        select(Video).where(
+            and_(
+                Video.id == video_id,
+                Video.status == VideoStatus.READY
+            )
+        )
+    )
+    video = result.scalar_one_or_none()
+    
+    if not video:
+        raise HTTPException(status_code=404, detail="Video not found or not ready")
+    
+    # Check if video is public or user has access
+    if video.visibility == VideoVisibility.PRIVATE:
+        if not current_user or video.owner_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Initialize MinIO storage
+    storage = MinIOStorage()
+    
+    try:
+        # Get video file from MinIO
+        video_data = storage.get_file(settings.MINIO_VIDEO_BUCKET, video.file_path)
+        
+        # Create streaming response
+        def iterfile():
+            while True:
+                chunk = video_data.read(8192)  # Read in 8KB chunks
+                if not chunk:
+                    break
+                yield chunk
+        
+        # Determine content type based on file extension
+        file_extension = os.path.splitext(video.file_path)[1].lower()
+        content_type_map = {
+            '.mp4': 'video/mp4',
+            '.webm': 'video/webm',
+            '.avi': 'video/x-msvideo',
+            '.mov': 'video/quicktime',
+            '.mkv': 'video/x-matroska'
+        }
+        content_type = content_type_map.get(file_extension, 'video/mp4')
+        
+        return StreamingResponse(
+            iterfile(),
+            media_type=content_type,
+            headers={
+                "Accept-Ranges": "bytes",
+                "Content-Disposition": f"inline; filename=\"{video.title}.{file_extension[1:]}\""
+            }
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error streaming video: {str(e)}")
+    finally:
+        if 'video_data' in locals():
+            video_data.close()
+
+
+@router.get("/{video_id}/thumbnail")
+async def get_video_thumbnail(
+    video_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional)
+):
+    """Serve video thumbnail from MinIO storage"""
+    # Get video from database
+    result = await db.execute(
+        select(Video).where(Video.id == video_id)
+    )
+    video = result.scalar_one_or_none()
+    
+    if not video:
+        raise HTTPException(status_code=404, detail="Video not found")
+    
+    # Check if video is public or user has access
+    if video.visibility == VideoVisibility.PRIVATE:
+        if not current_user or video.owner_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied")
+    
+    # If no thumbnail URL is set, return 404
+    if not video.thumbnail_url:
+        raise HTTPException(status_code=404, detail="Thumbnail not available")
+    
+    # Initialize MinIO storage
+    storage = MinIOStorage()
+    
+    try:
+        # Extract object name from thumbnail URL
+        # thumbnail_url format: http://minio:9000/vstream-thumbnails/object_name
+        thumbnail_object_name = video.thumbnail_url.split('/')[-1]
+        
+        # Get thumbnail file from MinIO
+        thumbnail_data = storage.get_file(settings.MINIO_THUMBNAIL_BUCKET, thumbnail_object_name)
+        
+        # Create streaming response
+        def iterfile():
+            while True:
+                chunk = thumbnail_data.read(8192)  # Read in 8KB chunks
+                if not chunk:
+                    break
+                yield chunk
+        
+        return StreamingResponse(
+            iterfile(),
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "public, max-age=3600",  # Cache for 1 hour
+                "Content-Disposition": f"inline; filename=\"video_{video_id}_thumbnail.jpg\""
+            }
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error serving thumbnail: {str(e)}")
+    finally:
+        if 'thumbnail_data' in locals():
+            thumbnail_data.close()

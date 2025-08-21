@@ -21,14 +21,15 @@ from app.schemas.auth import (
     UserCreate,
     UserResponse,
     RefreshTokenRequest,
-    ChangePasswordRequest
+    ChangePasswordRequest,
+    LoginResponse
 )
 from app.schemas.user import UserUpdate
 from app.core.redis_client import redis_client
 
 router = APIRouter()
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=LoginResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     user_data: UserCreate,
     db: AsyncSession = Depends(get_db)
@@ -68,9 +69,29 @@ async def register(
     await db.commit()
     await db.refresh(db_user)
     
-    return db_user
+    # Create tokens for the new user
+    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        subject=db_user.id, expires_delta=access_token_expires
+    )
+    refresh_token = create_refresh_token(subject=db_user.id)
+    
+    # Store refresh token in Redis
+    await redis_client.set(
+        f"refresh_token:{db_user.id}",
+        refresh_token,
+        expire=30 * 24 * 60 * 60  # 30 days
+    )
+    
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "user": db_user
+    }
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=LoginResponse)
 async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db)
@@ -121,7 +142,8 @@ async def login(
         "access_token": access_token,
         "refresh_token": refresh_token,
         "token_type": "bearer",
-        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "user": user
     }
 
 @router.post("/refresh", response_model=Token)

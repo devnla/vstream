@@ -284,6 +284,17 @@ class MinIOStorage:
             print(f"Error listing objects: {e}")
             return []
     
+    def get_file(self, bucket: str, object_name: str):
+        """Get file from MinIO bucket"""
+        try:
+            response = self.client.get_object(
+                bucket_name=bucket,
+                object_name=object_name
+            )
+            return response
+        except S3Error as e:
+            raise Exception(f"Failed to get file {object_name} from bucket {bucket}: {e}")
+    
     async def cleanup_temp_files(self, older_than_hours: int = 24):
         """Clean up temporary files older than specified hours"""
         try:

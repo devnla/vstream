@@ -162,6 +162,7 @@ async def upload_video(
         tags=tag_list,
         owner_id=current_user.id,
         filename=unique_filename,
+        original_filename=file.filename or "unknown",
         mime_type=file.content_type,
         file_size=file.size or 0,
         status=VideoStatus.UPLOADING,
@@ -185,7 +186,8 @@ async def upload_video(
             video_id=video.id,
             status=video.status,
             message="Video uploaded successfully. Processing started.",
-            processing_progress=0
+            progress=0,
+            created_at=video.created_at
         )
         
     except Exception as e:
@@ -229,7 +231,8 @@ async def get_upload_status(
         video_id=video.id,
         status=video.status,
         message=status_messages.get(video.status, "Unknown status"),
-        processing_progress=video.processing_progress or 0
+        progress=video.processing_progress or 0,
+        created_at=video.created_at
     )
 
 @router.post("/upload/chunk")
@@ -348,7 +351,8 @@ async def complete_chunked_upload(
             video_id=video.id,
             status=video.status,
             message="Video uploaded successfully. Processing started.",
-            processing_progress=0
+            progress=0,
+            created_at=video.created_at
         )
         
     except Exception as e:

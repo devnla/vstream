@@ -12,6 +12,7 @@ import logging
 
 from app.core.config import settings
 from app.core.database import init_db
+from app.core.seed import create_superuser
 from app.api.v1.api import api_router
 from app.core.redis_client import redis_client
 from app.services.socket_manager import sio
@@ -33,6 +34,10 @@ async def lifespan(app: FastAPI):
         # Initialize database
         await init_db()
         logger.info("Database initialized successfully")
+        
+        # Create superuser if it doesn't exist
+        await create_superuser()
+        logger.info("Superuser initialization completed")
         
         # Test Redis connection
         await redis_client.ping()
@@ -81,9 +86,24 @@ app.add_middleware(
 
 # Trusted host middleware
 if settings.BACKEND_CORS_ORIGINS:
+    # Extract hostnames from CORS origins for TrustedHostMiddleware
+    allowed_hosts = []
+    for origin in settings.BACKEND_CORS_ORIGINS:
+        if origin.startswith("http://") or origin.startswith("https://"):
+            # Extract hostname from URL
+            from urllib.parse import urlparse
+            parsed = urlparse(origin)
+            allowed_hosts.append(parsed.netloc)
+        else:
+            # Assume it's already a hostname
+            allowed_hosts.append(origin)
+    
+    # Add localhost variants for development
+    allowed_hosts.extend(["localhost", "127.0.0.1", "0.0.0.0"])
+    
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=settings.BACKEND_CORS_ORIGINS
+        allowed_hosts=allowed_hosts
     )
 
 # Request timing middleware
@@ -166,7 +186,11 @@ socket_app = socketio.ASGIApp(sio, app)
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # Static files for uploaded content
-app.mount("/static", StaticFiles(directory="static"), name="static")
+import os
+static_dir = "static"
+if not os.path.exists(static_dir):
+    os.makedirs(static_dir)
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 # Health check endpoint
 @app.get("/health")

@@ -14,13 +14,13 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     
     # CORS
-    ALLOWED_HOSTS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000"]
+    ALLOWED_HOSTS: List[str] = ["*"]
+    BACKEND_CORS_ORIGINS: List[str] = ["*"]
     
     # Database
-    POSTGRES_SERVER: str = os.getenv("POSTGRES_SERVER", "localhost")
-    POSTGRES_USER: str = os.getenv("POSTGRES_USER", "vstream")
-    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "vstream123")
+    POSTGRES_SERVER: str = os.getenv("POSTGRES_SERVER", "postgres")
+    POSTGRES_USER: str = os.getenv("POSTGRES_USER", "vstream_user")
+    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "vstream_password")
     POSTGRES_DB: str = os.getenv("POSTGRES_DB", "vstream")
     POSTGRES_PORT: int = int(os.getenv("POSTGRES_PORT", "5432"))
     
@@ -29,10 +29,10 @@ class Settings(BaseSettings):
         return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
     
     # Redis
-    REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "redis")
     REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
     REDIS_DB: int = int(os.getenv("REDIS_DB", "0"))
-    REDIS_PASSWORD: Optional[str] = os.getenv("REDIS_PASSWORD")
+    REDIS_PASSWORD: Optional[str] = os.getenv("REDIS_PASSWORD", "redis_password")
     
     @property
     def REDIS_URL(self) -> str:
@@ -47,9 +47,9 @@ class Settings(BaseSettings):
         return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
     
     # MinIO Storage
-    MINIO_ENDPOINT: str = os.getenv("MINIO_ENDPOINT", "localhost:9000")
+    MINIO_ENDPOINT: str = os.getenv("MINIO_ENDPOINT", "minio:9000")
     MINIO_ACCESS_KEY: str = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-    MINIO_SECRET_KEY: str = os.getenv("MINIO_SECRET_KEY", "minioadmin")
+    MINIO_SECRET_KEY: str = os.getenv("MINIO_SECRET_KEY", "minioadmin123")
     MINIO_SECURE: bool = os.getenv("MINIO_SECURE", "false").lower() == "true"
     MINIO_VIDEO_BUCKET: str = os.getenv("MINIO_VIDEO_BUCKET", "videos")
     MINIO_THUMBNAIL_BUCKET: str = os.getenv("MINIO_THUMBNAIL_BUCKET", "thumbnails")

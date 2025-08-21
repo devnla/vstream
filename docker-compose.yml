@@ -89,7 +89,7 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: 30
       
       # CORS
-      BACKEND_CORS_ORIGINS: '["http://localhost:3000", "http://127.0.0.1:3000"]'
+      BACKEND_CORS_ORIGINS: '["*"]'
       
       # Upload settings
       MAX_UPLOAD_SIZE: 2147483648  # 2GB
@@ -97,6 +97,10 @@ services:
       
       # Environment
       ENVIRONMENT: development
+      
+      # Superuser
+      FIRST_SUPERUSER: admin@vstream.com
+      FIRST_SUPERUSER_PASSWORD: admin123
     volumes:
       - ./backend/uploads:/app/uploads
       - ./backend/logs:/app/logs
@@ -179,6 +183,25 @@ services:
       - postgres
       - redis
       - minio
+    networks:
+      - vstream_network
+
+  # Frontend React App
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vstream_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     networks:
       - vstream_network
 

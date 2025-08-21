@@ -270,7 +270,7 @@ class VideoProcessor:
                     with open(thumbnail_path, 'rb') as thumb_file:
                         thumbnail_bytes = thumb_file.read()
                     thumbnail_object_name = self.storage.upload_thumbnail(
-                        thumbnail_bytes, f"video_{video_id}_thumb.jpg"
+                        thumbnail_bytes, user_id, str(video_id)
                     )
                     thumbnail_url = f"{settings.MINIO_ENDPOINT}/{settings.MINIO_THUMBNAIL_BUCKET}/{thumbnail_object_name}"
                     os.unlink(thumbnail_path)
